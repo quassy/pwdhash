@@ -32,16 +32,32 @@ function generate()
 /*
  * Initialize page with default hashing parameters and add listeners to generate
  */
-initForm = function (event) {
-  // Only initizialize when main document is loaded
-  if (event.originalTarget.nodeName !== "#document") {
-    return;
-  }
+initForm = function () {
   if (typeof chrome != "undefined" && typeof chrome.tabs != "undefined") {
-    chrome.tabs.query({'currentWindow': true, 'active': true}, function (tabs) {
-      document.getElementById("domain").value = (new SPH_DomainExtractor()).extractDomain(tabs[0].url);
-      document.getElementById("password").focus();
+    let currentTab, currentOrigin;
+    let revision = 0;
+    function refreshSite() {
+      // Tab events can come from other windows and queries can finish out of order.
+      const request = ++revision;
+      chrome.tabs.query({currentWindow: true, active: true}, function ([tab]) {
+        if (request !== revision || !tab) return;
+        const url = tab.url || 'about:blank';
+        const origin = new URL(url).origin;
+        const site = origin === 'null' ? url : origin;
+        if (tab.id === currentTab && site === currentOrigin) return;
+        currentTab = tab.id;
+        currentOrigin = site;
+        document.getElementById('password').value = '';
+        document.getElementById('hash').value = '';
+        document.getElementById('domain').value = new SPH_DomainExtractor().extractDomain(url);
+        document.getElementById('password').focus();
+      });
+    }
+    chrome.tabs.onActivated.addListener(refreshSite);
+    chrome.tabs.onUpdated.addListener(function (id, changes, tab) {
+      if (tab.active && changes.url) refreshSite();
     });
+    refreshSite();
   }
   else {
     document.getElementById("domain").value = "";
@@ -94,8 +110,4 @@ initForm = function (event) {
   }
 }
 
-window.addEventListener("load", initForm);
-if (typeof chrome != "undefined" && typeof chrome.tabs != "undefined") {
-  chrome.tabs.onActivated.addListener(initForm);
-  chrome.tabs.onUpdated.addListener(initForm);
-}
+window.addEventListener("load", initForm, {once: true});
